@@ -1,0 +1,90 @@
+rules_version = '2';
+service cloud.firestore {
+ match /databases/{database}/documents {
+  function operator() { return request.auth != null && exists(/databases/$(database)/documents/operators/$(request.auth.uid)) && get(/databases/$(database)/documents/operators/$(request.auth.uid)).data.enabled == true; }
+
+  // ---------- PJT4 사용자 · 권한 ----------
+  function signedIn() { return request.auth != null; }
+  // 기본 SSAFY 계정은 익명 인증 세션입니다. 익명 세션은 읽기만 할 수 있어 클라이언트를 우회해도 정보를 바꿀 수 없습니다 (F403).
+  function member() { return signedIn() && request.auth.token.firebase.sign_in_provider != 'anonymous'; }
+  function userPath(uid) { return /databases/$(database)/documents/users/$(uid); }
+  function roleOf(uid) { return exists(userPath(uid)) ? get(userPath(uid)).data.role : null; }
+  function isAdmin() { return member() && roleOf(request.auth.uid) == 'admin'; }
+  // F408: 챗봇은 권한 필드가 허가된 등급인 로그인 사용자만 씁니다.
+  function chatAllowed() { return member() && roleOf(request.auth.uid) in ['user', 'admin']; }
+
+  function validNickname(value) { return value is string && value.trim().size() >= 1 && value.size() <= 16; }
+  // 프로필 사진·배경 이미지는 이 프로젝트의 Storage(또는 Google 프로필 사진) 주소만 허용합니다. 9199는 로컬 에뮬레이터입니다.
+  function validImageUrl(value) {
+   return value == null || (value is string && value.size() <= 2048
+    && value.matches('(https://(firebasestorage[.]googleapis[.]com|[a-z0-9-]+[.]googleusercontent[.]com)/|http://(127[.]0[.]0[.]1|localhost):9199/).*'));
+  }
+  function validWallpaper(value) { return value is string && (value.matches('preset:[a-z-]{1,20}') || (value != null && validImageUrl(value))); }
+  function ownStoragePath(value, folder) { return value == null || (value is string && value.matches(folder + '/' + request.auth.uid + '/[^/]{1,100}')); }
+
+  match /users/{uid} {
+   // 프로필 선택 화면(F404)과 회원가입 이메일 중복 확인(F414)은 기본 계정(익명) 세션에서도 읽어야 합니다.
+   allow read: if signedIn();
+   // 가입 직후 본인 문서만 만들 수 있고, 등급은 반드시 일반 사용자로 시작합니다. 관리자는 기존 관리자만 지정합니다 (F412).
+   allow create: if member() && request.auth.uid == uid
+    && request.resource.data.keys().hasOnly(['uid','email','nickname','role','provider','photoURL','photoPath','wallpaper','wallpaperPath','createdAt','updatedAt'])
+    && request.resource.data.keys().hasAll(['uid','email','nickname','role','provider','createdAt','updatedAt'])
+    && request.resource.data.uid == uid
+    && request.resource.data.email == request.auth.token.email.lower()
+    && request.resource.data.role == 'user'
+    && request.resource.data.provider in ['password', 'google.com']
+    && validNickname(request.resource.data.nickname)
+    && validImageUrl(request.resource.data.get('photoURL', null))
+    && request.resource.data.get('photoPath', null) == null
+    && validWallpaper(request.resource.data.get('wallpaper', 'preset:interior'))
+    && request.resource.data.get('wallpaperPath', null) == null
+    && request.resource.data.createdAt == request.time
+    && request.resource.data.updatedAt == request.time;
+   // 본인: 닉네임 · 프로필 사진 · 배경화면만 바꿉니다 (F409, F413). 권한과 이메일은 바꿀 수 없습니다.
+   // 관리자: 다른 회원의 권한 필드만 바꿉니다 (F412). 자기 권한은 못 바꿔 관리자가 0명이 되는 일을 막습니다.
+   allow update: if (member() && request.auth.uid == uid
+     && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nickname','photoURL','photoPath','wallpaper','wallpaperPath','updatedAt'])
+     && validNickname(request.resource.data.nickname)
+     && validImageUrl(request.resource.data.get('photoURL', null))
+     && ownStoragePath(request.resource.data.get('photoPath', null), 'profiles')
+     && validWallpaper(request.resource.data.get('wallpaper', 'preset:interior'))
+     && ownStoragePath(request.resource.data.get('wallpaperPath', null), 'wallpapers')
+     && request.resource.data.updatedAt == request.time)
+    || (isAdmin() && request.auth.uid != uid
+     && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role','updatedAt'])
+     && request.resource.data.role in ['user', 'admin']
+     && request.resource.data.updatedAt == request.time);
+   allow delete: if false;
+  }
+
+  match /raw_telematics_logs/{id} {
+   allow read: if operator();
+   allow create: if operator()
+    && request.resource.data.keys().hasOnly(['raw','sourceFile','lineNumber','uploadId','receivedAt','uploadedBy','status'])
+    && request.resource.data.keys().hasAll(['raw','sourceFile','lineNumber','uploadId','receivedAt','uploadedBy','status'])
+    && request.resource.data.raw is string && request.resource.data.raw.size() <= 200000
+    && request.resource.data.sourceFile is string && request.resource.data.sourceFile.size() <= 500
+    && request.resource.data.lineNumber is int && request.resource.data.lineNumber > 0
+    && request.resource.data.uploadId is string && request.resource.data.uploadId.size() <= 100
+    && request.resource.data.receivedAt is number
+    && request.resource.data.receivedAt >= 0 && request.resource.data.receivedAt <= 8640000000000000
+    && request.resource.data.uploadedBy == request.auth.uid
+    && request.resource.data.status == 'pending';
+   // Retries read existing IDs first; only identical no-op writes are allowed.
+   allow update: if operator() && resource.data.uploadedBy == request.auth.uid
+    && request.resource.data.diff(resource.data).affectedKeys().hasOnly([]);
+   allow delete: if false;
+  }
+  match /telematics_logs/{id} { allow read: if operator(); allow write: if false; }
+  // AI 챗봇 대화 기록 (PJT3 F314 → PJT4 F408): 챗봇 권한이 있는 로그인 사용자 본인의 기록만 읽고 씁니다.
+  match /chat_sessions/{uid}/messages/{id} {
+   allow read, delete: if member() && request.auth.uid == uid;
+   allow create, update: if chatAllowed() && request.auth.uid == uid
+    && request.resource.data.keys().hasOnly(['id','role','text','createdAt','note'])
+    && request.resource.data.role in ['user','assistant']
+    && request.resource.data.text is string && request.resource.data.text.size() <= 8000
+    && request.resource.data.createdAt is number;
+  }
+  match /{document=**} { allow read, write: if false; }
+ }
+}

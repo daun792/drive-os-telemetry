@@ -1,0 +1,14 @@
+node_modules/
+tmp/
+dist/
+public/config.js
+config.js
+*.pdf
+관통PJT4/
+*.zip
+!임베디드_웹_관통PJT5_서울_21반_박민지_정다은.zip
+.firebase/
+*-debug.log
+logs/functions/node_modules/
+logs/functions/.env.*
+!logs/functions/.env.example

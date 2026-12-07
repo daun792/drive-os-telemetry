@@ -1,0 +1,30 @@
+rules_version = '2';
+// PJT4 F413: 프로필 사진·배경화면 저장소. 경로의 {uid}가 로그인한 본인일 때만 올리고 지울 수 있습니다.
+service firebase.storage {
+  match /b/{bucket}/o {
+    // 기본 SSAFY 계정(익명 인증)은 업로드할 수 없습니다 (F403).
+    function member() {
+      return request.auth != null && request.auth.token.firebase.sign_in_provider != 'anonymous';
+    }
+    function ownImage(uid, maxBytes) {
+      return member() && request.auth.uid == uid
+        && request.resource.size < maxBytes
+        && request.resource.contentType.matches('image/.*');
+    }
+
+    // 화면에서는 토큰이 포함된 다운로드 URL로 표시하므로, SDK를 통한 직접 읽기는 세션이 있을 때만 엽니다.
+    match /profiles/{uid}/{file} {
+      allow read: if request.auth != null;
+      allow create, update: if ownImage(uid, 5 * 1024 * 1024);
+      allow delete: if member() && request.auth.uid == uid;
+    }
+    match /wallpapers/{uid}/{file} {
+      allow read: if request.auth != null;
+      allow create, update: if ownImage(uid, 10 * 1024 * 1024);
+      allow delete: if member() && request.auth.uid == uid;
+    }
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "name": "drive-os-pjt5",
+  "version": "5.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.12.0" },
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "vite build",
+    "preview": "vite preview --host 127.0.0.1",
+    "prebuild": "node tools/sync-parser.mjs",
+    "pretest": "node tools/sync-parser.mjs",
+    "test": "node --test tests/*.test.mjs logs/tests/*.test.cjs"
+  },
+  "dependencies": {
+    "vue": "^3.5.0",
+    "vue-router": "^4.5.0",
+    "chart.js": "^4.4.0",
+    "firebase": "^12.0.0"
+  },
+  "devDependencies": {
+    "vite": "^7.0.0",
+    "@vitejs/plugin-vue": "^6.0.0"
+  }
+}

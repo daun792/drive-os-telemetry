@@ -1,0 +1,1 @@
+function c(a){return a.map(e=>{const n=/Brake\s*=\s*(ON|OFF)/i.exec(e.message)?.[1]||"OFF",s=/Event\s*=\s*([^\s|,;]+)/i.exec(e.message)?.[1];return{...e,level:e.level==="WARN"?"WARNING":e.level==="ERROR"?"CRITICAL":"INFO",message:`Speed=${e.speed??""} km/h Accel=${e.acceleration??""} m/s² Brake=${n}${s?` Event=${s}`:""}`}})}export{c as a};

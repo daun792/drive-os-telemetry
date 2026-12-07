@@ -1,0 +1,10 @@
+{
+  "hosting": {
+    "public": "dist",
+    "ignore": ["firebase.json", "**/.*", "**/node_modules/**"]
+  },
+  "functions": [{ "source": "logs/functions", "codebase": "default", "ignore": ["node_modules", ".git", "*-debug.log"] }],
+  "firestore": { "rules": "logs/firestore.rules", "indexes": "logs/firestore.indexes.json" },
+  "storage": { "rules": "logs/storage.rules" },
+  "emulators": { "auth": { "port": 9099 }, "functions": { "port": 5001 }, "firestore": { "port": 8080 }, "storage": { "port": 9199 }, "ui": { "enabled": true } }
+}
